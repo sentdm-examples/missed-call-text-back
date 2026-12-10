@@ -294,6 +294,59 @@ describe('replies', () => {
     assert.equal(res.body.callId, ids.texted);
   });
 
+  test('the reply list filters by status, newest first', async () => {
+    h.at('2026-12-02T16:00:00Z');
+    await h.inbound('Is 10am free?');
+    await h.settle();
+    h.at('2026-12-02T17:00:00Z');
+    await h.inbound('STOP');
+    await h.settle();
+    await h.call('POST', `/api/admin/replies/${ids.replyId}/handled`);
+
+    const open = await h.call('GET', '/api/admin/replies?status=open');
+    assert.equal(open.status, 200);
+    assert.deepEqual(
+      open.body.map((r: { text: string }) => r.text),
+      ['Is 10am free?'],
+    );
+    assertNoFullNumber(open.body, 'open reply list');
+
+    const handled = (await h.call('GET', '/api/admin/replies?status=handled')).body;
+    assert.deepEqual(
+      handled.map((r: { id: string; status: string }) => [r.id, r.status]),
+      [[ids.replyId, 'handled']],
+    );
+
+    const flagged = (await h.call('GET', '/api/admin/replies?status=flagged')).body;
+    assert.equal(flagged.length, 1);
+    assert.equal(flagged[0].kind, 'keyword');
+
+    const all = (await h.call('GET', '/api/admin/replies')).body;
+    assert.deepEqual(
+      all.map((r: { status: string }) => r.status),
+      ['flagged', 'open', 'handled'],
+    );
+  });
+
+  test('two open replies come back newest first', async () => {
+    h.at('2026-12-02T16:00:00Z');
+    await h.inbound('Is 10am free?');
+    await h.settle();
+    const open = (await h.call('GET', '/api/admin/replies?status=open')).body;
+    assert.deepEqual(
+      open.map((r: { text: string }) => r.text),
+      ['Is 10am free?', 'Can I come in tomorrow morning?'],
+    );
+  });
+
+  test('an unknown status answers 400 instead of the whole list', async () => {
+    for (const query of ['?status=nope', '?status=', '?status=OPEN']) {
+      const res = await h.call('GET', `/api/admin/replies${query}`);
+      assert.equal(res.status, 400, query);
+      assert.deepEqual(res.body, { error: 'status must be open, handled or flagged.' }, query);
+    }
+  });
+
   test('an unknown reply answers 404', async () => {
     assert.deepEqual((await h.call('GET', '/api/admin/replies/unknown')).body, { error: 'Reply not found.' });
   });

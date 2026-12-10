@@ -829,6 +829,29 @@ describe('replies', () => {
     );
     assert.equal((await store.listReplies(1)).length, 1);
   });
+
+  test('replies can be listed by status, newest first, within the limit', async () => {
+    const olderOpen = reply({ receivedAt: iso(NOW - 2 * HOUR) });
+    const handled = reply({ receivedAt: iso(NOW - HOUR) });
+    const newerOpen = reply({ receivedAt: iso(NOW) });
+    for (const r of [olderOpen, handled, newerOpen]) await store.addReply(r);
+    await store.setReplyHandled(handled.id, true, new Date(NOW));
+
+    assert.deepEqual(
+      (await store.listReplies(10, { status: 'open' })).map((r) => r.id),
+      [newerOpen.id, olderOpen.id],
+    );
+    assert.deepEqual(
+      (await store.listReplies(10, { status: 'handled' })).map((r) => r.id),
+      [handled.id],
+    );
+    assert.deepEqual(await store.listReplies(10, { status: 'flagged' }), []);
+    assert.deepEqual(
+      (await store.listReplies(1, { status: 'open' })).map((r) => r.id),
+      [newerOpen.id],
+    );
+    assert.equal((await store.listReplies(10, {})).length, 3);
+  });
 });
 
 describe('alerts', () => {

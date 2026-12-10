@@ -14,6 +14,7 @@ import {
   type OptOut,
   type Reply,
   type ReplyRow,
+  type ReplyStatus,
   type Store,
   type TextStatus,
   toAlert,
@@ -348,7 +349,12 @@ export class SqlStore implements Store {
     return row && toReply(row);
   }
 
-  async listReplies(limit: number): Promise<Reply[]> {
+  async listReplies(limit: number, filter: { status?: ReplyStatus } = {}): Promise<Reply[]> {
+    if (filter.status) {
+      return (
+        await this.db.all<ReplyRow>('SELECT * FROM replies WHERE status = ? ORDER BY received_at DESC, id DESC LIMIT ?', [filter.status, limit])
+      ).map(toReply);
+    }
     return (await this.db.all<ReplyRow>('SELECT * FROM replies ORDER BY received_at DESC, id DESC LIMIT ?', [limit])).map(toReply);
   }
 

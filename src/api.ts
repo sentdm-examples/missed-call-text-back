@@ -8,13 +8,15 @@ import { maskPhone } from './phone';
 import { type Check, checkReadiness } from './readiness';
 import type { Replies } from './replies';
 import { verifyWebhook } from './signature';
-import type { Call, Reply, Store } from './store';
+import { type Call, REPLY_STATUSES, type Reply, type ReplyStatus, type Store } from './store';
 import type { Texts } from './texts';
 import { parseQuestion } from './voice';
 
 const MAX_QUESTION_BYTES = 32_000;
 const READINESS_TTL_MS = 30_000;
 const LIST_LIMIT = 500;
+
+const isReplyStatus = (value: string): value is ReplyStatus => (REPLY_STATUSES as readonly string[]).includes(value);
 
 // Sent signs with the v2 `webhook-*` headers or the v1 `x-webhook-*` headers, and the two sets are never mixed.
 // v2: `webhook-id` is the signed id and the unique event id. v1: `x-webhook-id` is the constant subscription id
@@ -223,13 +225,20 @@ export function createApi(deps: ApiDeps): Api {
     });
   }
 
+  async function replyList(url: URL): Promise<Response> {
+    const status = url.searchParams.get('status');
+    if (status === null) return json((await store.listReplies(LIST_LIMIT)).map(replyView));
+    if (!isReplyStatus(status)) return json({ error: 'status must be open, handled or flagged.' }, 400);
+    return json((await store.listReplies(LIST_LIMIT, { status })).map(replyView));
+  }
+
   async function admin(req: Request, path: string, url: URL): Promise<Response> {
     const method = req.method;
     if (method === 'GET' && path === '/api/admin/summary') return summary();
     if (method === 'GET' && path === '/api/admin/settings') return settings();
     if (method === 'GET' && path === '/api/admin/readiness') return json(await readinessChecks(req, url.searchParams.get('refresh') === '1'));
     if (method === 'GET' && path === '/api/admin/calls') return json((await store.listCalls(LIST_LIMIT)).map(callView));
-    if (method === 'GET' && path === '/api/admin/replies') return json((await store.listReplies(LIST_LIMIT)).map(replyView));
+    if (method === 'GET' && path === '/api/admin/replies') return replyList(url);
 
     const call = /^\/api\/admin\/calls\/([^/]+)$/.exec(path);
     if (method === 'GET' && call) return callDetail(decodeId(call[1] as string));

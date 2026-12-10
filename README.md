@@ -314,7 +314,7 @@ See [.env.example](.env.example) for the rest.
 | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session` | Admin session. |
 | `GET /api/admin/summary`, `GET /api/admin/settings`, `GET /api/admin/readiness` | Counts, settings and checks. |
 | `GET /api/admin/calls`, `GET /api/admin/calls/{id}` | Calls and one call with the full number and history. |
-| `GET /api/admin/replies`, `GET /api/admin/replies/{id}` | Replies and one reply with the full number. |
+| `GET /api/admin/replies`, `GET /api/admin/replies/{id}` | Replies and one reply with the full number. Add `?status=open`, `?status=handled` or `?status=flagged` to list one status only; any other value answers 400. |
 | `POST /api/admin/replies/{id}/handled`, `POST /api/admin/replies/{id}/reopen` | Mark a reply handled or open it again. |
 
 ```bash
