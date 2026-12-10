@@ -279,6 +279,31 @@ describe('replies', () => {
     assertNoFullNumber(res.body, 'reply list');
   });
 
+  test('the reply list filters by status', async () => {
+    await h.inbound('STOP');
+    await h.call('POST', `/api/admin/replies/${ids.replyId}/handled`);
+
+    const open = (await h.call('GET', '/api/admin/replies?status=open')).body;
+    assert.deepEqual(open, []);
+
+    const handled = (await h.call('GET', '/api/admin/replies?status=handled')).body;
+    assert.equal(handled.length, 1);
+    assert.equal(handled[0].status, 'handled');
+
+    const flagged = (await h.call('GET', '/api/admin/replies?status=flagged')).body;
+    assert.equal(flagged.length, 1);
+    assert.equal(flagged[0].status, 'flagged');
+    assert.equal(flagged[0].keyword, 'opt_out');
+
+    const all = (await h.call('GET', '/api/admin/replies')).body;
+    assert.equal(all.length, 2);
+  });
+
+  test('an invalid status answers 400', async () => {
+    assert.equal((await h.call('GET', '/api/admin/replies?status=bogus')).status, 400);
+    assert.equal((await h.call('GET', '/api/admin/replies?status=')).status, 400);
+  });
+
   test('a keyword message shows in the list as flagged', async () => {
     await h.inbound('STOP');
     const rows = (await h.call('GET', '/api/admin/replies')).body;

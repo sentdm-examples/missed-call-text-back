@@ -204,7 +204,7 @@ export interface Store {
   listOptOuts(): Promise<OptOut[]>;
   addReply(reply: Omit<Reply, 'handledAt'>): Promise<boolean>;
   getReply(id: string): Promise<Reply | undefined>;
-  listReplies(limit: number): Promise<Reply[]>;
+  listReplies(limit: number, options?: { status?: ReplyStatus }): Promise<Reply[]>;
   setReplyHandled(id: string, handled: boolean, at: Date): Promise<Reply | undefined>;
   enqueueAlert(id: string, text: string, now: Date): Promise<boolean>;
   claimAlerts(now: Date, lockMs: number, limit: number): Promise<Alert[]>;
