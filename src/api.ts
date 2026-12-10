@@ -1,7 +1,7 @@
 import type { Calls } from './calls';
 import { createAdminAuth, matchesBearer } from './auth';
 import type { Config } from './config';
-import { localDate } from './hours';
+import { addDays, localDate, zonedTime } from './hours';
 import { HttpError, json, readBytes, readJson } from './http';
 import { explainSentError, type Sent } from './messenger';
 import { maskPhone } from './phone';
@@ -155,23 +155,15 @@ export function createApi(deps: ApiDeps): Api {
   async function summary(): Promise<Response> {
     const at = now();
     const today = localDate(at, config.timezone);
-    const all = await store.listCalls(LIST_LIMIT);
-    const todays = all.filter((c) => c.direction === 'inbound' && localDate(new Date(c.receivedAt), config.timezone) === today);
-    const count = (test: (c: Call) => boolean) => todays.filter(test).length;
-    const textFailed = (c: Call) => ['failed', 'blocked', 'filtered'].includes(c.textStatus);
+    // The business day as a UTC range. Daylight saving days are 23 or 25 hours long.
+    const dayStart = zonedTime(today, 0, 0, config.timezone).toISOString();
+    const dayEnd = zonedTime(addDays(today, 1), 0, 0, config.timezone).toISOString();
+    const counts = await store.callCounts(dayStart, dayEnd);
     const alerts = await store.listAlerts(50);
     return json({
-      today: {
-        calls: todays.length,
-        missed: count((c) => c.state === 'missed'),
-        answered: count((c) => c.state === 'ended'),
-        texted: count((c) => c.textMessageId !== null),
-        delivered: count((c) => c.textStatus === 'delivered' || c.textStatus === 'read'),
-        failed: count(textFailed),
-        skipped: count((c) => c.textStatus === 'skipped'),
-      },
-      allTime: { failed: all.filter((c) => c.direction === 'inbound' && textFailed(c)).length },
-      repliesOpen: (await store.listReplies(LIST_LIMIT)).filter((r) => r.status === 'open').length,
+      today: counts.today,
+      allTime: { failed: counts.failedAllTime },
+      repliesOpen: await store.countOpenReplies(),
       optOuts: (await store.listOptOuts()).length,
       dailyTexts: { used: await store.dailyCount(today), cap: config.dailyTextCap },
       alerts: { configured: Boolean(config.alertWebhookUrl), pending: alerts.filter((a) => a.state === 'pending').length, failed: alerts.filter((a) => a.state === 'failed').length },
@@ -213,7 +205,7 @@ export function createApi(deps: ApiDeps): Api {
     if (!call) return json({ error: 'Call not found.' }, 404);
     const caller = call.caller;
     const history = caller ? await store.callsFromCaller(caller, 20) : [call];
-    const replyList = caller ? (await store.listReplies(LIST_LIMIT)).filter((r) => r.caller === caller) : [];
+    const replyList = caller ? await store.repliesFromCaller(caller, LIST_LIMIT) : [];
     return json({
       ...callView(call),
       phoneFull: caller,

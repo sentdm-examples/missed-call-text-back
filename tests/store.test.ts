@@ -829,6 +829,78 @@ describe('replies', () => {
     );
     assert.equal((await store.listReplies(1)).length, 1);
   });
+
+  test('open replies are counted in the database', async () => {
+    await store.addReply(reply());
+    await store.addReply(reply({ status: 'handled' }));
+    await store.addReply(reply({ caller: OTHER_CALLER }));
+    assert.equal(await store.countOpenReplies(), 2);
+  });
+
+  test('replies from one caller are listed newest first', async () => {
+    await store.addReply(reply({ receivedAt: iso(NOW - 2 * HOUR) }));
+    await store.addReply(reply({ caller: OTHER_CALLER }));
+    await store.addReply(reply({ receivedAt: iso(NOW - HOUR) }));
+    const found = await store.repliesFromCaller(CALLER, 10);
+    assert.deepEqual(
+      found.map((r) => [r.caller, r.receivedAt]),
+      [
+        [CALLER, iso(NOW - HOUR)],
+        [CALLER, iso(NOW - 2 * HOUR)],
+      ],
+    );
+    assert.equal((await store.repliesFromCaller(CALLER, 1)).length, 1);
+  });
+});
+
+describe('call counts', () => {
+  const START = '2026-12-02T05:00:00.000Z';
+  const END = '2026-12-03T05:00:00.000Z';
+  const setStatus = (id: string, status: string) => rawDb(store).run('UPDATE calls SET text_status = ? WHERE id = ?', [status, id]);
+
+  test('an empty table gives zero counts', async () => {
+    assert.deepEqual(await store.callCounts(START, END), {
+      today: { calls: 0, missed: 0, answered: 0, texted: 0, delivered: 0, failed: 0, skipped: 0 },
+      failedAllTime: 0,
+    });
+  });
+
+  test('counts inbound calls received inside the range only', async () => {
+    await missed(store, { receivedAt: START });
+    await missed(store, { receivedAt: '2026-12-02T23:59:59.999Z' });
+    await missed(store, { receivedAt: '2026-12-02T04:59:59.999Z' });
+    await missed(store, { receivedAt: END });
+    await missed(store, { receivedAt: '2026-12-02T12:00:00.000Z', direction: 'outbound' });
+    assert.equal((await store.callCounts(START, END)).today.calls, 2);
+  });
+
+  test('counts each state and text status of the day', async () => {
+    const at = { receivedAt: '2026-12-02T15:00:00.000Z' };
+    await store.saveDecision(decision({ ...at, state: 'ended' }));
+    await missed(store, at);
+    await setStatus(await missed(store, at), 'skipped');
+    await texted(store, 'msg-delivered', 'delivered', { ...at, caller: OTHER_CALLER });
+    await texted(store, 'msg-read', 'read', { ...at, caller: FRONT_DESK });
+    for (const status of ['failed', 'blocked', 'filtered']) await setStatus(await missed(store, at), status);
+    assert.deepEqual((await store.callCounts(START, END)).today, {
+      calls: 8,
+      missed: 7,
+      answered: 1,
+      texted: 2,
+      delivered: 2,
+      failed: 3,
+      skipped: 1,
+    });
+  });
+
+  test('failed texts are counted across all days', async () => {
+    await setStatus(await missed(store, { receivedAt: '2026-11-01T15:00:00.000Z' }), 'failed');
+    await setStatus(await missed(store, { receivedAt: '2026-12-02T15:00:00.000Z' }), 'blocked');
+    await setStatus(await missed(store, { receivedAt: '2026-12-02T15:00:00.000Z', direction: 'outbound' }), 'failed');
+    const counts = await store.callCounts(START, END);
+    assert.equal(counts.today.failed, 1);
+    assert.equal(counts.failedAllTime, 2);
+  });
 });
 
 describe('alerts', () => {

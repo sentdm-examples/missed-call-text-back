@@ -3,6 +3,7 @@ import {
   type Alert,
   type AlertRow,
   type Call,
+  type CallCounts,
   type CallPatch,
   type CallState,
   type CallRow,
@@ -20,6 +21,9 @@ import {
   toCall,
   toReply,
 } from './store';
+
+/** Text statuses the dashboard counts as a failed text. */
+const FAILED_TEXT = "'failed', 'blocked', 'filtered'";
 
 export interface Db {
   run(sql: string, params?: unknown[]): Promise<number>;
@@ -178,6 +182,35 @@ export class SqlStore implements Store {
 
   async listCalls(limit: number): Promise<Call[]> {
     return (await this.db.all<CallRow>('SELECT * FROM calls ORDER BY received_at DESC, id DESC LIMIT ?', [limit])).map(toCall);
+  }
+
+  async callCounts(dayStart: string, dayEnd: string): Promise<CallCounts> {
+    const today = await this.one<Record<keyof CallCounts['today'], number | string | null>>(
+      `SELECT COUNT(*) AS calls,
+         SUM(CASE WHEN state = 'missed' THEN 1 ELSE 0 END) AS missed,
+         SUM(CASE WHEN state = 'ended' THEN 1 ELSE 0 END) AS answered,
+         SUM(CASE WHEN text_message_id IS NOT NULL THEN 1 ELSE 0 END) AS texted,
+         SUM(CASE WHEN text_status IN ('delivered', 'read') THEN 1 ELSE 0 END) AS delivered,
+         SUM(CASE WHEN text_status IN (${FAILED_TEXT}) THEN 1 ELSE 0 END) AS failed,
+         SUM(CASE WHEN text_status = 'skipped' THEN 1 ELSE 0 END) AS skipped
+       FROM calls WHERE direction = 'inbound' AND received_at >= ? AND received_at < ?`,
+      [dayStart, dayEnd],
+    );
+    const allTime = await this.one<{ failed: number | string }>(`SELECT COUNT(*) AS failed FROM calls WHERE direction = 'inbound' AND text_status IN (${FAILED_TEXT})`);
+    // COUNT and SUM come back as strings from Postgres, and SUM is NULL when no row matches.
+    const n = (value: number | string | null | undefined) => Number(value ?? 0);
+    return {
+      today: {
+        calls: n(today?.calls),
+        missed: n(today?.missed),
+        answered: n(today?.answered),
+        texted: n(today?.texted),
+        delivered: n(today?.delivered),
+        failed: n(today?.failed),
+        skipped: n(today?.skipped),
+      },
+      failedAllTime: n(allTime?.failed),
+    };
   }
 
   async callsFromCaller(caller: string, limit: number): Promise<Call[]> {
@@ -350,6 +383,15 @@ export class SqlStore implements Store {
 
   async listReplies(limit: number): Promise<Reply[]> {
     return (await this.db.all<ReplyRow>('SELECT * FROM replies ORDER BY received_at DESC, id DESC LIMIT ?', [limit])).map(toReply);
+  }
+
+  async repliesFromCaller(caller: string, limit: number): Promise<Reply[]> {
+    return (await this.db.all<ReplyRow>('SELECT * FROM replies WHERE caller = ? ORDER BY received_at DESC, id DESC LIMIT ?', [caller, limit])).map(toReply);
+  }
+
+  async countOpenReplies(): Promise<number> {
+    const row = await this.one<{ count: number | string }>("SELECT COUNT(*) AS count FROM replies WHERE status = 'open'");
+    return Number(row?.count ?? 0);
   }
 
   async setReplyHandled(id: string, handled: boolean, at: Date): Promise<Reply | undefined> {

@@ -146,6 +146,85 @@ describe('summary', () => {
   });
 });
 
+describe('summary beyond the list limit', () => {
+  const NOW_AT = '2026-12-07T15:00:00Z';
+  let h: Harness;
+  let counter = 0;
+  const id = () => `call_cccc0000-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
+  const db = () => (h.store as unknown as { db: { run(sql: string, params?: unknown[]): Promise<number> } }).db;
+
+  /** Stores an inbound missed call, optionally with a failed text. */
+  async function call(receivedAt: string, failed = false, caller = CALLER) {
+    const saved = await h.store.saveDecision({
+      id: id(),
+      number: VOICE_NUMBER,
+      direction: 'inbound',
+      caller,
+      callerKind: 'number',
+      decision: 'ring',
+      answer: '{}',
+      state: 'missed',
+      missReason: 'no_answer',
+      receivedAt,
+    });
+    if (failed) await db().run("UPDATE calls SET text_status = 'failed' WHERE id = ?", [saved.id]);
+    return saved.id;
+  }
+
+  async function reply(caller: string, receivedAt: string, status: 'open' | 'handled' = 'open') {
+    await h.store.addReply({ id: `reply-${++counter}`, caller, callId: null, text: 'Hello', channel: 'sms', kind: 'reply', keyword: null, status, messageId: null, receivedAt });
+  }
+
+  beforeEach(async () => {
+    h = await createHarness();
+    h.at(NOW_AT);
+  });
+
+  test('counts every call of the day and every failed text, not only the newest 500 rows', async () => {
+    for (let i = 0; i < 120; i++) await call('2026-12-06T15:00:00.000Z', true);
+    for (let i = 0; i < 650; i++) await call(new Date(Date.parse('2026-12-07T05:00:00.000Z') + i * 1000).toISOString(), i < 130);
+    const body = (await h.call('GET', '/api/admin/summary')).body;
+    assert.equal(body.today.calls, 650);
+    assert.equal(body.today.failed, 130);
+    assert.deepEqual(body.allTime, { failed: 250 });
+  });
+
+  test('counts every open reply', async () => {
+    for (let i = 0; i < 521; i++) await reply(OTHER_CALLER, new Date(Date.parse(NOW_AT) - i * 1000).toISOString());
+    await reply(OTHER_CALLER, NOW_AT, 'handled');
+    assert.equal((await h.call('GET', '/api/admin/summary')).body.repliesOpen, 521);
+  });
+
+  test('a call detail shows an old reply from that caller behind 520 newer ones', async () => {
+    const callId = await call('2026-12-01T15:00:00.000Z');
+    await reply(CALLER, '2026-12-01T16:00:00.000Z');
+    for (let i = 0; i < 520; i++) await reply(OTHER_CALLER, new Date(Date.parse(NOW_AT) - i * 1000).toISOString());
+    const replies = (await h.call('GET', `/api/admin/calls/${callId}`)).body.replies;
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].receivedAt, '2026-12-01T16:00:00.000Z');
+  });
+
+  test('a day that springs forward is 23 hours long in the business time zone', async () => {
+    // America/New_York, 8 March 2026: midnight is 05:00Z and the next midnight is 04:00Z on 9 March.
+    h.at('2026-03-08T18:00:00Z');
+    await call('2026-03-08T04:59:59.000Z');
+    await call('2026-03-08T05:00:00.000Z');
+    await call('2026-03-09T03:59:59.000Z');
+    await call('2026-03-09T04:00:00.000Z');
+    assert.equal((await h.call('GET', '/api/admin/summary')).body.today.calls, 2);
+  });
+
+  test('a day that falls back is 25 hours long in the business time zone', async () => {
+    // America/New_York, 1 November 2026: midnight is 04:00Z and the next midnight is 05:00Z on 2 November.
+    h.at('2026-11-01T18:00:00Z');
+    await call('2026-11-01T03:59:59.000Z');
+    await call('2026-11-01T04:00:00.000Z');
+    await call('2026-11-02T04:30:00.000Z');
+    await call('2026-11-02T05:00:00.000Z');
+    assert.equal((await h.call('GET', '/api/admin/summary')).body.today.calls, 2);
+  });
+});
+
 describe('call lists and details', () => {
   let h: Harness;
   let ids: Seeded;
