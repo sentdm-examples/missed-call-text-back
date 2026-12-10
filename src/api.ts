@@ -8,7 +8,7 @@ import { maskPhone } from './phone';
 import { type Check, checkReadiness } from './readiness';
 import type { Replies } from './replies';
 import { verifyWebhook } from './signature';
-import type { Call, Reply, Store } from './store';
+import type { Call, Reply, ReplyStatus, Store } from './store';
 import type { Texts } from './texts';
 import { parseQuestion } from './voice';
 
@@ -229,7 +229,13 @@ export function createApi(deps: ApiDeps): Api {
     if (method === 'GET' && path === '/api/admin/settings') return settings();
     if (method === 'GET' && path === '/api/admin/readiness') return json(await readinessChecks(req, url.searchParams.get('refresh') === '1'));
     if (method === 'GET' && path === '/api/admin/calls') return json((await store.listCalls(LIST_LIMIT)).map(callView));
-    if (method === 'GET' && path === '/api/admin/replies') return json((await store.listReplies(LIST_LIMIT)).map(replyView));
+    if (method === 'GET' && path === '/api/admin/replies') {
+      const requested = url.searchParams.get('status');
+      if (requested !== null && requested !== 'open' && requested !== 'handled' && requested !== 'flagged') {
+        return json({ error: 'status must be open, handled or flagged.' }, 400);
+      }
+      return json((await store.listReplies(LIST_LIMIT, { status: (requested ?? undefined) as ReplyStatus | undefined })).map(replyView));
+    }
 
     const call = /^\/api\/admin\/calls\/([^/]+)$/.exec(path);
     if (method === 'GET' && call) return callDetail(decodeId(call[1] as string));
