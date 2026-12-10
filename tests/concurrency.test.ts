@@ -97,6 +97,19 @@ describe('claims in the store', () => {
     });
   });
 
+  test('eight parallel cap refunds for one call refund exactly once', async () => {
+    await rounds(async () => {
+      const call = await missedRow('call_dddd0000-0000-4000-8000-000000000003');
+      const other = await missedRow('call_dddd0000-0000-4000-8000-000000000004', OTHER_CALLER);
+      assert.equal(await store.claimText(claimInput(call.id, CALLER)), 'claimed');
+      assert.equal(await store.claimText(claimInput(other.id, OTHER_CALLER)), 'claimed');
+      assert.equal(await store.dailyCount(DAY), 2);
+      const results = await parallel(WORKERS, () => store.refundCap(call.id));
+      assert.equal(results.filter(Boolean).length, 1);
+      assert.equal(await store.dailyCount(DAY), 1);
+    });
+  });
+
   test('eight workers starting the same pending text give one winner', async () => {
     await rounds(async () => {
       const call = await missedRow('call_dddd0000-0000-4000-8000-000000000003');
