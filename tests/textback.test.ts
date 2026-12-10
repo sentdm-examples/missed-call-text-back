@@ -402,6 +402,48 @@ describe('daily cap', () => {
     await Promise.all(callers.map((number) => miss(h, number)));
     assert.equal(h.sent.sends.length, 1);
   });
+
+  test('a permanent send failure refunds the daily cap so the next caller gets texted', async () => {
+    const h = await createHarness({ DAILY_TEXT_CAP: '1' });
+    h.at('2026-12-07T15:00:00Z');
+    h.sent.failFor.add(CALLER);
+    const first = await miss(h, CALLER);
+    assert.equal((await get(h, first)).textStatus, 'failed');
+    assert.equal(await h.store.dailyCount('2026-12-07'), 0);
+    h.sent.failFor.clear();
+    const second = await miss(h, OTHER_CALLER);
+    assert.equal((await get(h, second)).textStatus, 'queued');
+    assert.equal(h.sent.sends.length, 1);
+    assert.equal(await h.store.dailyCount('2026-12-07'), 1);
+  });
+
+  test('a cancelled scheduled text refunds the daily cap so the next caller gets texted', async () => {
+    const h = await createHarness({ DAILY_TEXT_CAP: '1', QUIET_HOURS: '21:00-08:00' });
+    h.at('2026-12-08T04:00:00Z'); // 23:00 America/New_York on 2026-12-07
+    const first = await miss(h, CALLER);
+    assert.equal((await get(h, first)).textStatus, 'scheduled');
+    assert.equal(await h.store.dailyCount('2026-12-07'), 1);
+    await h.inbound('STOP', CALLER);
+    assert.equal((await get(h, first)).textStatus, 'cancelled');
+    assert.equal(await h.store.dailyCount('2026-12-07'), 0);
+    const second = await miss(h, OTHER_CALLER);
+    assert.equal((await get(h, second)).textStatus, 'scheduled');
+    assert.equal(await h.store.dailyCount('2026-12-07'), 1);
+  });
+
+  test('a message.failed event refunds the daily cap once and on the original counted day', async () => {
+    const h = await createHarness({ DAILY_TEXT_CAP: '1' });
+    h.at('2026-12-07T15:00:00Z');
+    const first = await miss(h, CALLER);
+    const msgId = (await get(h, first)).textMessageId as string;
+    assert.equal(await h.store.dailyCount('2026-12-07'), 1);
+    h.at('2026-12-08T15:00:00Z');
+    await h.messageEvent('message.failed', msgId, { reason: 'Carrier rejected', reason_code: 'DELIVERY_003' });
+    assert.equal(await h.store.dailyCount('2026-12-07'), 0);
+    assert.equal(await h.store.dailyCount('2026-12-08'), 0);
+    assert.equal(await h.store.refundCap(first), false);
+    assert.equal(await h.store.dailyCount('2026-12-07'), 0);
+  });
 });
 
 describe('sandbox mode', () => {

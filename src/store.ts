@@ -194,7 +194,8 @@ export interface Store {
   retryText(callId: string, reason: string, at?: Date): Promise<void>;
   setSendAt(messageId: string, sendAt: string): Promise<void>;
   recordSent(callId: string, messageId: string, status: TextStatus, sendAt: string | null, at?: Date): Promise<void>;
-  failText(callId: string, reason: string, status?: TextStatus, at?: Date): Promise<void>;
+  failText(callId: string, reason: string, status?: TextStatus, at?: Date): Promise<boolean>;
+  refundCap(callId: string): Promise<boolean>;
   setMessageStatus(messageId: string, status: TextStatus, channel?: string, reason?: string, at?: Date): Promise<Call | undefined>;
   hasTexted(caller: string): Promise<boolean>;
   dailyCount(day: string): Promise<number>;
