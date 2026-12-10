@@ -51,12 +51,40 @@ describe('parseHours', () => {
     assert.throws(() => parseHours('mon 09:00-13:00; mon 12:00-17:00'), /overlap/);
   });
 
-  test('rejects a window that closes before it opens', () => {
-    assert.throws(() => parseHours('mon 17:00-09:00'), /closes before it opens/);
+  test('splits a window that crosses midnight over two days', () => {
+    assert.deepEqual(parseHours('fri 18:00-02:00'), { 4: [[1080, 1440]], 5: [[0, 120, true]] });
+  });
+
+  test('an overnight window on sunday runs into monday', () => {
+    assert.deepEqual(parseHours('sun 22:00-03:00'), { 6: [[1320, 1440]], 0: [[0, 180, true]] });
+  });
+
+  test('a window that ends at midnight written as 00:00 stays on its day', () => {
+    assert.deepEqual(parseHours('fri 18:00-00:00'), { 4: [[1080, 1440]] });
+  });
+
+  test('a day range of overnight windows fills each next morning', () => {
+    assert.deepEqual(parseHours('mon-fri 17:00-09:00'), {
+      0: [[1020, 1440]],
+      1: [[0, 540, true], [1020, 1440]],
+      2: [[0, 540, true], [1020, 1440]],
+      3: [[0, 540, true], [1020, 1440]],
+      4: [[0, 540, true], [1020, 1440]],
+      5: [[0, 540, true]],
+    });
+  });
+
+  test('rejects an overnight window that overlaps the next day', () => {
+    assert.throws(() => parseHours('mon 22:00-02:00; tue 01:00-03:00'), /The hours for tuesday overlap/);
+  });
+
+  test('accepts an overnight window that ends when the next day opens', () => {
+    assert.deepEqual(parseHours('mon 22:00-02:00; tue 02:00-05:00')[1], [[0, 120, true], [120, 300]]);
   });
 
   test('rejects a window with equal start and end', () => {
-    assert.throws(() => parseHours('mon 09:00-09:00'), /closes before it opens/);
+    assert.throws(() => parseHours('mon 09:00-09:00'), /opens and closes at the same time/);
+    assert.throws(() => parseHours('mon 00:00-00:00'), /opens and closes at the same time/);
   });
 
   test('rejects a day range that runs backwards', () => {
@@ -512,4 +540,86 @@ describe('insideQuietHours and quietHoursEnd', () => {
     assert.equal(insideQuietHours(new Date('2026-07-01T20:30:00+09:30'), 'Australia/Adelaide', range), true);
     assert.equal(quietHoursEnd(new Date('2026-07-01T21:00:00+09:30'), 'Australia/Adelaide', range)?.toISOString(), '2026-07-01T22:00:00.000Z');
   });
+});
+
+describe('overnight business hours', () => {
+  const FRIDAY_NIGHT = schedule('fri 18:00-02:00');
+
+  test('a friday night window is open past midnight and closes at 02:00 saturday', () => {
+    // 2026-06-05 is a Friday; New York is UTC-4 in June.
+    assert.equal(open('2026-06-05T21:59:00Z', FRIDAY_NIGHT), false);
+    assert.equal(open('2026-06-05T22:00:00Z', FRIDAY_NIGHT), true);
+    assert.equal(open('2026-06-06T03:30:00Z', FRIDAY_NIGHT), true);
+    assert.equal(open('2026-06-06T05:59:00Z', FRIDAY_NIGHT), true);
+    assert.equal(open('2026-06-06T06:00:00Z', FRIDAY_NIGHT), false);
+  });
+
+  test('a sunday night window is open into monday morning', () => {
+    const sundayNight = schedule('sun 22:00-03:00');
+    assert.equal(open('2026-06-08T03:30:00Z', sundayNight), true);
+    assert.equal(open('2026-06-08T06:59:00Z', sundayNight), true);
+    assert.equal(open('2026-06-08T07:00:00Z', sundayNight), false);
+    assert.equal(open('2026-06-01T03:30:00Z', sundayNight), true);
+  });
+
+  test('a closed date closes the window that opens on it, past midnight too', () => {
+    const closedFriday = schedule('fri 18:00-02:00', 'America/New_York', ['2026-06-05']);
+    assert.equal(open('2026-06-05T23:00:00Z', closedFriday), false);
+    assert.equal(open('2026-06-06T05:00:00Z', closedFriday), false);
+    assert.equal(open('2026-06-12T23:00:00Z', closedFriday), true);
+  });
+
+  test('a closed date leaves the early hours of the window opened the night before', () => {
+    const closedSaturday = schedule('fri 18:00-02:00', 'America/New_York', ['2026-06-06']);
+    assert.equal(open('2026-06-06T05:00:00Z', closedSaturday), true);
+  });
+
+  test('the old two entry workaround keeps working', () => {
+    const workaround = schedule('fri 18:00-24:00; sat 00:00-02:00');
+    assert.equal(open('2026-06-05T21:59:00Z', workaround), false);
+    assert.equal(open('2026-06-06T03:30:00Z', workaround), true);
+    assert.equal(open('2026-06-06T05:59:00Z', workaround), true);
+    assert.equal(open('2026-06-06T06:00:00Z', workaround), false);
+  });
+
+  // A simple reference: open when the local clock is inside a window that opened today, or
+  // inside the early part of an overnight window that opened yesterday.
+  const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  type Entry = { day: number; start: number; end: number };
+  const reference = (entries: Entry[], weekday: number, minutes: number): boolean =>
+    entries.some(({ day, start, end }) => {
+      const overnight = end <= start;
+      if (day === weekday && minutes >= start && (overnight || minutes < end)) return true;
+      return overnight && (day + 1) % 7 === weekday && minutes < end;
+    });
+  const minute = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+
+  const weeks: [string, string, string][] = [
+    ['a June week in New York', 'America/New_York', '2026-06-01T04:00:00Z'],
+    ['the March daylight saving week in New York', 'America/New_York', '2026-03-05T05:00:00Z'],
+    ['the November daylight saving week in New York', 'America/New_York', '2026-10-29T04:00:00Z'],
+    ['the March daylight saving week in London', 'Europe/London', '2026-03-26T00:00:00Z'],
+    ['a week in Adelaide', 'Australia/Adelaide', '2026-03-29T13:30:00Z'],
+  ];
+  const HOURS = 'mon-thu 17:00-23:00; fri 18:00-02:00; sat 20:00-03:30; sun 22:00-01:00';
+  const entries: Entry[] = HOURS.split(';').flatMap((part) => {
+    const [days = '', range = ''] = part.trim().split(' ');
+    const [first = '', last = first] = days.split('-');
+    const [start = '', end = ''] = range.split('-');
+    const out: Entry[] = [];
+    for (let day = DAYS.indexOf(first); day <= DAYS.indexOf(last); day++) out.push({ day, start: minute(start), end: minute(end) });
+    return out;
+  });
+
+  for (const [name, timezone, from] of weeks) {
+    test(`matches a minute by minute reference over ${name}`, () => {
+      const s = schedule(HOURS, timezone);
+      const begin = Date.parse(from);
+      for (let at = begin; at < begin + 8 * 24 * 60 * 60_000; at += 60_000) {
+        const instant = new Date(at);
+        const clock = localClock(instant, timezone);
+        assert.equal(isOpen(instant, s), reference(entries, clock.weekday, clock.minutes), `${instant.toISOString()} in ${timezone}`);
+      }
+    });
+  }
 });
