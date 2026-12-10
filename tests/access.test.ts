@@ -17,6 +17,8 @@ const ADMIN_PATHS: [string, string][] = [
   ['GET', '/api/admin/calls'],
   ['GET', '/api/admin/calls/call_aaaa0000-0000-4000-8000-000000000001'],
   ['GET', '/api/admin/replies'],
+  ['GET', '/api/admin/calls.csv'],
+  ['GET', '/api/admin/replies.csv'],
   ['GET', '/api/admin/replies/some-reply'],
   ['POST', '/api/admin/replies/some-reply/handled'],
   ['POST', '/api/admin/replies/some-reply/reopen'],

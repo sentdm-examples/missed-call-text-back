@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
+import { CALL_CSV_COLUMNS, REPLY_CSV_COLUMNS } from '../src/api';
 import type { Check } from '../src/readiness';
 import { CALLBACK_SECRET, CALLER, createHarness, FRONT_DESK, type Harness, OTHER_CALLER, quietConsole, sentError, VOICE_NUMBER, WEBHOOK_SECRET } from './helpers';
 
@@ -260,6 +261,78 @@ describe('call lists and details', () => {
 
   test('a trailing slash on the list is accepted', async () => {
     assert.equal((await h.call('GET', '/api/admin/calls/')).status, 200);
+  });
+});
+
+describe('CSV export', () => {
+  let h: Harness;
+  let ids: Seeded;
+  beforeEach(async () => {
+    h = await createHarness();
+    ids = await seed(h);
+  });
+
+  // Reads the quoted CSV the export writes back into rows of fields.
+  const parseCsv = (text: string): string[][] => {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let field = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i] as string;
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else if (c === '"') quoted = false;
+        else field += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ',') {
+        row.push(field);
+        field = '';
+      } else if (c === '\r' && text[i + 1] === '\n') {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+        i++;
+      }
+    }
+    return rows;
+  };
+
+  test('calls.csv is a download with a stable header row and one row per call, numbers masked', async () => {
+    const res = await h.call('GET', '/api/admin/calls.csv');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'text/csv; charset=utf-8');
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="calls.csv"');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const [header, ...rows] = parseCsv(res.body);
+    assert.deepEqual(header, CALL_CSV_COLUMNS.map((c) => c.header));
+    const json: { id: string; phone: string; outcome: string; text: { status: string | null } }[] = (await h.call('GET', '/api/admin/calls')).body;
+    assert.deepEqual(rows.map((r) => r[0]), json.map((c) => c.id));
+    const texted = rows.find((r) => r[0] === ids.texted) as string[];
+    const at = (name: string) => texted[header?.indexOf(name) ?? -1];
+    assert.equal(at('phone'), "'+1 *** *** 0142");
+    assert.equal(at('outcome'), 'missed');
+    assert.equal(at('text_status'), 'delivered');
+    assertNoFullNumber(res.body, 'calls.csv');
+  });
+
+  test('replies.csv matches the reply list, and caller text cannot become a formula', async () => {
+    await h.inbound('=HYPERLINK("http://example.com", "Click"), see you "soon"\nthanks');
+    await h.settle();
+    const res = await h.call('GET', '/api/admin/replies.csv');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="replies.csv"');
+    const [header, ...rows] = parseCsv(res.body);
+    assert.deepEqual(header, REPLY_CSV_COLUMNS.map((c) => c.header));
+    const json: { id: string; text: string }[] = (await h.call('GET', '/api/admin/replies')).body;
+    assert.deepEqual(rows.map((r) => r[0]), json.map((r) => r.id));
+    const text = header?.indexOf('text') ?? -1;
+    assert.equal(rows[0]?.[text], `'=HYPERLINK("http://example.com", "Click"), see you "soon"\nthanks`);
+    assert.equal(rows.find((r) => r[0] === ids.replyId)?.[text], 'Can I come in tomorrow morning?');
+    assertNoFullNumber(res.body, 'replies.csv');
   });
 });
 

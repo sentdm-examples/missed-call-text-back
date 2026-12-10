@@ -1,6 +1,7 @@
 import type { Calls } from './calls';
 import { createAdminAuth, matchesBearer } from './auth';
 import type { Config } from './config';
+import { type CsvColumn, csvResponse, toCsv } from './csv';
 import { localDate } from './hours';
 import { HttpError, json, readBytes, readJson } from './http';
 import { explainSentError, type Sent } from './messenger';
@@ -76,6 +77,42 @@ export const replyView = (reply: Reply) => ({
   receivedAt: reply.receivedAt,
   handledAt: reply.handledAt,
 });
+
+type CallRow = ReturnType<typeof callView>;
+type ReplyRow = ReturnType<typeof replyView>;
+
+/** The columns of GET /api/admin/calls.csv, in order. Documented in the README API table. */
+export const CALL_CSV_COLUMNS: readonly CsvColumn<CallRow>[] = [
+  { header: 'id', value: (r) => r.id },
+  { header: 'phone', value: (r) => r.phone },
+  { header: 'direction', value: (r) => r.direction },
+  { header: 'decision', value: (r) => r.decision },
+  { header: 'outcome', value: (r) => r.outcome },
+  { header: 'miss_reason', value: (r) => r.missReason },
+  { header: 'failure_reason', value: (r) => r.failureReason },
+  { header: 'duration_seconds', value: (r) => r.durationSeconds },
+  { header: 'received_at', value: (r) => r.receivedAt },
+  { header: 'ended_at', value: (r) => r.endedAt },
+  { header: 'text_status', value: (r) => r.text.status },
+  { header: 'text_skip_reason', value: (r) => r.text.skipReason },
+  { header: 'text_channel', value: (r) => r.text.channel },
+  { header: 'text_send_at', value: (r) => r.text.sendAt },
+  { header: 'note', value: (r) => r.note },
+];
+
+/** The columns of GET /api/admin/replies.csv, in order. Documented in the README API table. */
+export const REPLY_CSV_COLUMNS: readonly CsvColumn<ReplyRow>[] = [
+  { header: 'id', value: (r) => r.id },
+  { header: 'phone', value: (r) => r.phone },
+  { header: 'call_id', value: (r) => r.callId },
+  { header: 'received_at', value: (r) => r.receivedAt },
+  { header: 'kind', value: (r) => r.kind },
+  { header: 'keyword', value: (r) => r.keyword },
+  { header: 'status', value: (r) => r.status },
+  { header: 'handled_at', value: (r) => r.handledAt },
+  { header: 'channel', value: (r) => r.channel },
+  { header: 'text', value: (r) => r.text },
+];
 
 export interface ApiDeps {
   config: Config;
@@ -230,6 +267,12 @@ export function createApi(deps: ApiDeps): Api {
     if (method === 'GET' && path === '/api/admin/readiness') return json(await readinessChecks(req, url.searchParams.get('refresh') === '1'));
     if (method === 'GET' && path === '/api/admin/calls') return json((await store.listCalls(LIST_LIMIT)).map(callView));
     if (method === 'GET' && path === '/api/admin/replies') return json((await store.listReplies(LIST_LIMIT)).map(replyView));
+    if (method === 'GET' && path === '/api/admin/calls.csv') {
+      return csvResponse(toCsv(CALL_CSV_COLUMNS, (await store.listCalls(LIST_LIMIT)).map(callView)), 'calls.csv');
+    }
+    if (method === 'GET' && path === '/api/admin/replies.csv') {
+      return csvResponse(toCsv(REPLY_CSV_COLUMNS, (await store.listReplies(LIST_LIMIT)).map(replyView)), 'replies.csv');
+    }
 
     const call = /^\/api\/admin\/calls\/([^/]+)$/.exec(path);
     if (method === 'GET' && call) return callDetail(decodeId(call[1] as string));

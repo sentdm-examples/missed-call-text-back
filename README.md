@@ -315,6 +315,7 @@ See [.env.example](.env.example) for the rest.
 | `GET /api/admin/summary`, `GET /api/admin/settings`, `GET /api/admin/readiness` | Counts, settings and checks. |
 | `GET /api/admin/calls`, `GET /api/admin/calls/{id}` | Calls and one call with the full number and history. |
 | `GET /api/admin/replies`, `GET /api/admin/replies/{id}` | Replies and one reply with the full number. |
+| `GET /api/admin/calls.csv`, `GET /api/admin/replies.csv` | The same newest 500 calls or replies as a CSV download, with numbers masked as on the dashboard. Every field is quoted, and a value that starts with `=`, `+`, `-`, `@` or a tab gets a leading `'` so a spreadsheet shows it as text. Calls: `id, phone, direction, decision, outcome, miss_reason, failure_reason, duration_seconds, received_at, ended_at, text_status, text_skip_reason, text_channel, text_send_at, note`. Replies: `id, phone, call_id, received_at, kind, keyword, status, handled_at, channel, text`. |
 | `POST /api/admin/replies/{id}/handled`, `POST /api/admin/replies/{id}/reopen` | Mark a reply handled or open it again. |
 
 ```bash
