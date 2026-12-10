@@ -105,12 +105,12 @@ export function createTexts(deps: { store: Store; sent: Sent; config: Config; no
       const call = await store.getCall(callId);
       if (!call?.caller) return;
       if (call.textAttempts > MAX_ATTEMPTS) {
-        await store.failText(callId, call.textReason ?? 'Sent did not accept the text after three attempts.', 'failed', now());
+        if (await store.failText(callId, call.textReason ?? 'Sent did not accept the text after three attempts.', 'failed', now())) await store.refundCap(callId);
         await store.releaseText(callId);
         return;
       }
       if (await store.isOptedOut(call.caller)) {
-        await store.failText(callId, OPTED_OUT_REASON, 'cancelled', now());
+        if (await store.failText(callId, OPTED_OUT_REASON, 'cancelled', now())) await store.refundCap(callId);
         await store.releaseText(callId);
         return;
       }
@@ -137,7 +137,7 @@ export function createTexts(deps: { store: Store; sent: Sent; config: Config; no
           await store.retryText(callId, reason, now());
           return;
         }
-        await store.failText(callId, reason, 'failed', now());
+        if (await store.failText(callId, reason, 'failed', now())) await store.refundCap(callId);
         await store.releaseText(callId);
         return;
       }
@@ -151,11 +151,11 @@ export function createTexts(deps: { store: Store; sent: Sent; config: Config; no
       if (call.textStatus === 'scheduled' && call.textSendAt && new Date(call.textSendAt) <= now()) return;
       if (call.textMessageId) await sent.cancel(call.textMessageId);
       else if (call.textStatus === 'pending') {
-        await store.failText(callId, why, 'cancelled', now());
+        if (await store.failText(callId, why, 'cancelled', now())) await store.refundCap(callId);
         await store.releaseText(callId);
         return;
       }
-      await store.setMessageStatus(call.textMessageId as string, 'cancelled', undefined, why, now());
+      if (await store.setMessageStatus(call.textMessageId as string, 'cancelled', undefined, why, now())) await store.refundCap(callId);
       await store.releaseText(callId);
     },
 
@@ -169,7 +169,10 @@ export function createTexts(deps: { store: Store; sent: Sent; config: Config; no
       if (status === 'scheduled' && payload.scheduled_at) await store.setSendAt(messageId, payload.scheduled_at);
       if (!call) return;
       if (status === 'filtered' && payload.reason_code && CONSENT_CODES.has(payload.reason_code) && call.caller) await store.setOptOut(call.caller, 'sent_filtered', now());
-      if ((status === 'failed' || status === 'blocked') && call.caller) await store.releaseText(call.id);
+      if ((status === 'failed' || status === 'blocked' || status === 'filtered') && call.caller) {
+        await store.refundCap(call.id);
+        await store.releaseText(call.id);
+      }
     },
 
     async recover() {

@@ -53,7 +53,12 @@ const SCHEMA_LOCK = 7_291_034;
  */
 export function schemaBatch(now: Date = new Date()): string {
   const cutoff = new Date(now.getTime() - EVENT_RETENTION_MS).toISOString();
-  return [`SELECT pg_advisory_xact_lock(${SCHEMA_LOCK})`, ...SCHEMA, `DELETE FROM seen_events WHERE seen_at < '${cutoff}'`].join(';\n');
+  return [
+    `SELECT pg_advisory_xact_lock(${SCHEMA_LOCK})`,
+    ...SCHEMA,
+    'ALTER TABLE calls ADD COLUMN IF NOT EXISTS text_counted_day TEXT',
+    `DELETE FROM seen_events WHERE seen_at < '${cutoff}'`,
+  ].join(';\n');
 }
 
 export class PostgresStore extends SqlStore {

@@ -54,7 +54,8 @@ export const SCHEMA: string[] = [
     text_reason TEXT,
     text_send_at TEXT,
     text_updated_at TEXT,
-    text_attempts INTEGER NOT NULL DEFAULT 0
+    text_attempts INTEGER NOT NULL DEFAULT 0,
+    text_counted_day TEXT
   )`,
   'CREATE INDEX IF NOT EXISTS calls_caller ON calls (caller)',
   'CREATE INDEX IF NOT EXISTS calls_received ON calls (received_at)',
@@ -237,7 +238,10 @@ export class SqlStore implements Store {
     const now = input.now.toISOString();
     const cutoff = new Date(input.now.getTime() - input.windowMs).toISOString();
     return this.db.tx(async (db) => {
-      const marked = await db.run("UPDATE calls SET text_status = 'pending', text_updated_at = ?, text_skip_reason = NULL WHERE id = ? AND text_status = 'none'", [now, input.callId]);
+      const marked = await db.run(
+        "UPDATE calls SET text_status = 'pending', text_counted_day = ?, text_updated_at = ?, text_skip_reason = NULL WHERE id = ? AND text_status = 'none'",
+        [input.day, now, input.callId],
+      );
       if (marked === 0) return 'already';
       const counted = await db.run(
         `INSERT INTO daily_counts (day, count) VALUES (?, 1)
@@ -266,6 +270,17 @@ export class SqlStore implements Store {
     await this.db.run('DELETE FROM text_claims WHERE call_id = ?', [callId]);
   }
 
+  async refundCap(callId: string): Promise<boolean> {
+    return this.db.tx(async (db) => {
+      const [row] = await db.all<{ text_counted_day: string | null }>('SELECT text_counted_day FROM calls WHERE id = ?', [callId]);
+      if (!row?.text_counted_day) return false;
+      const cleared = await db.run('UPDATE calls SET text_counted_day = NULL WHERE id = ? AND text_counted_day IS NOT NULL', [callId]);
+      if (cleared === 0) return false;
+      await db.run('UPDATE daily_counts SET count = count - 1 WHERE day = ? AND count > 0', [row.text_counted_day]);
+      return true;
+    });
+  }
+
   async startSending(callId: string, staleBefore: string, at: Date = new Date()): Promise<boolean> {
     return (
       (await this.db.run(
@@ -291,8 +306,8 @@ export class SqlStore implements Store {
     );
   }
 
-  async failText(callId: string, reason: string, status: TextStatus = 'failed', at: Date = new Date()): Promise<void> {
-    await this.db.run("UPDATE calls SET text_status = ?, text_reason = ?, text_updated_at = ? WHERE id = ? AND text_status IN ('pending', 'sending')", [status, reason, at.toISOString(), callId]);
+  async failText(callId: string, reason: string, status: TextStatus = 'failed', at: Date = new Date()): Promise<boolean> {
+    return (await this.db.run("UPDATE calls SET text_status = ?, text_reason = ?, text_updated_at = ? WHERE id = ? AND text_status IN ('pending', 'sending')", [status, reason, at.toISOString(), callId])) > 0;
   }
 
   async setMessageStatus(messageId: string, status: TextStatus, channel?: string, reason?: string, at: Date = new Date()): Promise<Call | undefined> {

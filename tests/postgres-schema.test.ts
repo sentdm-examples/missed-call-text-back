@@ -13,12 +13,14 @@ describe('the schema batch', () => {
     const statements = schemaBatch(new Date('2026-12-04T12:00:00Z')).split(';\n');
     assert.match(statements[0] as string, /^SELECT pg_advisory_xact_lock\(\d+\)$/);
     for (const statement of SCHEMA) assert.ok(statements.includes(statement), `missing: ${statement.slice(0, 60)}`);
-    assert.equal(statements.length, SCHEMA.length + 2);
+    assert.ok(statements.includes('ALTER TABLE calls ADD COLUMN IF NOT EXISTS text_counted_day TEXT'));
+    assert.equal(statements.length, SCHEMA.length + 3);
   });
 
   test('every statement is idempotent and none opens a transaction of its own', () => {
     const batch = schemaBatch();
     for (const statement of SCHEMA) assert.match(statement, /IF NOT EXISTS/);
+    assert.match(batch, /ALTER TABLE calls ADD COLUMN IF NOT EXISTS text_counted_day TEXT/);
     assert.doesNotMatch(batch, /\b(BEGIN|COMMIT|ROLLBACK)\b/i);
   });
 
