@@ -773,3 +773,102 @@ describe('callback speed and failure handling', () => {
     assert.equal(h.sent.sends.length, 0);
   });
 });
+
+describe('a slow database does not make the answer late (#8)', () => {
+  const ALERTS = { ...OFFICE, ALERT_WEBHOOK_URL: 'https://hooks.maplestreetdental.test/alerts' };
+
+  // Holds every saveDecision until the returned function is called, like a cold database.
+  function holdSaves(h: Harness, outcome: 'save' | 'fail' = 'save'): () => void {
+    const original = h.store.saveDecision.bind(h.store);
+    const gate = Promise.withResolvers<void>();
+    h.store.saveDecision = async (decision) => {
+      await gate.promise;
+      if (outcome === 'fail') throw new Error('connection terminated');
+      return original(decision);
+    };
+    return () => gate.resolve();
+  }
+
+  test('with the save held for 3 seconds, the answer comes in under 2 seconds and the call is saved once', async () => {
+    const h = await createHarness();
+    const release = holdSaves(h);
+    const callId = h.newCallId();
+    const started = performance.now();
+    const res = await h.question({ callId });
+    const elapsed = performance.now() - started;
+    assert.equal(res.status, 200);
+    assert.equal(res.body.action.action, 'connectToNumber');
+    assert.ok(elapsed < 2_000, `answered after ${Math.round(elapsed)} ms`);
+    assert.equal(await h.store.getCall(callId), undefined, 'the save is still held');
+
+    await wait(3_000 - elapsed);
+    release();
+    await h.settle();
+    const call = await h.store.getCall(callId);
+    assert.equal(call?.state, 'ringing');
+    assert.equal((await h.store.listCalls(50)).filter((row) => row.id === callId).length, 1);
+  });
+
+  test('an after hours miss sends its alert and its text once, after the late save lands', async () => {
+    const h = await createHarness(ALERTS, { saveDeadlineMs: 50 });
+    h.at('2026-06-02T02:00:00Z');
+    const release = holdSaves(h);
+    const callId = h.newCallId();
+    const res = await h.question({ callId });
+    assert.equal(res.body.action.action, 'hangup');
+    assert.equal(res.body.instructions[0].text, h.config.afterHoursMessage);
+
+    await wait(100);
+    assert.equal(h.sent.sends.length, 0, 'no text before the call is saved');
+    assert.equal(h.alertRequests.length, 0, 'no alert before the call is saved');
+
+    release();
+    await h.settle();
+    assert.equal(h.sent.sends.length, 1);
+    assert.equal(h.alertRequests.length, 1);
+    assert.equal((await h.store.getCall(callId))?.missReason, 'after_hours');
+  });
+
+  test('a retry during the hold gets the same answer, and the miss is still handled once', async () => {
+    const h = await createHarness(ALERTS, { saveDeadlineMs: 50 });
+    h.at('2026-06-02T02:00:00Z');
+    const release = holdSaves(h);
+    const callId = h.newCallId();
+    const first = await h.question({ callId });
+    const retry = await h.question({ callId }, { retry: true });
+    assert.deepEqual(retry.body, first.body);
+
+    release();
+    await h.settle();
+    assert.equal((await h.store.listCalls(50)).filter((row) => row.id === callId).length, 1);
+    assert.equal(h.sent.sends.length, 1);
+    assert.equal(h.alertRequests.length, 1);
+  });
+
+  test('a late save that fails is logged and sends nothing', async () => {
+    const h = await createHarness(OFFICE, { saveDeadlineMs: 50 });
+    h.at('2026-06-02T02:00:00Z');
+    const lines: string[] = [];
+    console.error = (...args: unknown[]) => void lines.push(args.join(' '));
+    const release = holdSaves(h, 'fail');
+    const callId = h.newCallId();
+    const res = await h.question({ callId });
+    assert.equal(res.body.action.action, 'hangup');
+
+    release();
+    await h.settle();
+    assert.ok(lines.some((line) => line.includes(callId) && line.includes('answered without it') && line.includes('connection terminated')), lines.join('\n'));
+    assert.equal(await h.store.getCall(callId), undefined);
+    assert.equal(h.sent.sends.length, 0);
+  });
+
+  test('a quick save still answers with the stored answer', async () => {
+    const h = await createHarness(OFFICE, { saveDeadlineMs: 1_000 });
+    h.at('2026-06-02T02:00:00Z');
+    const callId = h.newCallId();
+    await h.question({ callId });
+    await h.settle();
+    assert.equal(h.sent.sends.length, 1);
+    assert.equal((await h.store.getCall(callId))?.state, 'missed');
+  });
+});

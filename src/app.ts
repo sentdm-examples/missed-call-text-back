@@ -18,13 +18,21 @@ export interface App {
   tick(): Promise<void>;
 }
 
-export function createApp(deps: { config: Config; store: Store; sent: Sent; now?: () => Date; fetcher?: typeof fetch; background?: Background & { idle(): Promise<void> } }): App {
+export function createApp(deps: {
+  config: Config;
+  store: Store;
+  sent: Sent;
+  now?: () => Date;
+  fetcher?: typeof fetch;
+  background?: Background & { idle(): Promise<void> };
+  saveDeadlineMs?: number;
+}): App {
   const { config, store, sent } = deps;
   const background = deps.background ?? createBackground();
   const clock = deps.now ? { now: deps.now } : {};
   const alerts = createAlerts({ store, config, background, ...(deps.fetcher && { fetcher: deps.fetcher }), ...clock });
   const texts = createTexts({ store, sent, config, ...clock });
-  const calls = createCalls({ store, sent, config, texts, alerts, background, ...clock });
+  const calls = createCalls({ store, sent, config, texts, alerts, background, ...clock, ...(deps.saveDeadlineMs !== undefined && { saveDeadlineMs: deps.saveDeadlineMs }) });
   const replies = createReplies({ store, config, texts, alerts, ...clock });
 
   let ticking: Promise<void> | undefined;

@@ -1,6 +1,7 @@
 import type { Alerts } from './alerts';
 import type { Background } from './background';
 import type { Config } from './config';
+import { settleWithin } from './deadline';
 import { type Sent, explainSentError } from './messenger';
 import { maskPhone, normalizePhone } from './phone';
 import type { Call, CallPatch, CallState, Decision } from './store';
@@ -12,6 +13,10 @@ const OPEN: CallState[] = ['ringing', 'answered'];
 const RECONCILE_LOCK_MS = 30_000;
 const CHECK_AFTER_MS = 45_000;
 const GIVE_UP_MS = 6 * 3_600_000;
+// Sent allows a voice callback 2.5 seconds, including reading the body. A slow database
+// (a cold Neon start, a locked SQLite file) must not use them up, so the answer waits this
+// long for the call to be saved and then answers anyway (#8).
+export const SAVE_DEADLINE_MS = 1_500;
 const REASON_TEXT: Record<string, string> = {
   after_hours: 'after hours',
   no_phones: 'no phone to ring',
@@ -37,8 +42,18 @@ export interface Calls {
   reconcile(): Promise<number>;
 }
 
-export function createCalls(deps: { store: Store; sent: Sent; config: Config; texts: Texts; alerts: Alerts; background: Background; now?: () => Date }): Calls {
+export function createCalls(deps: {
+  store: Store;
+  sent: Sent;
+  config: Config;
+  texts: Texts;
+  alerts: Alerts;
+  background: Background;
+  now?: () => Date;
+  saveDeadlineMs?: number;
+}): Calls {
   const { store, sent, config, texts, alerts, background } = deps;
+  const saveDeadlineMs = deps.saveDeadlineMs ?? SAVE_DEADLINE_MS;
   const now = deps.now ?? (() => new Date());
 
   const pastDecisions: Decision[] = ['after_hours', 'no_phones'];
@@ -109,26 +124,44 @@ export function createCalls(deps: { store: Store; sent: Sent; config: Config; te
 
       const outbound = decided.decision === 'passthrough';
       const from = question.from;
-      let stored: Call;
-      try {
-        stored = await store.saveDecision({
-          id: question.callId,
-          number: question.number,
-          direction: question.direction === 'inbound' ? 'inbound' : 'outbound',
-          caller: from.kind === 'number' ? from.number : null,
-          callerKind: from.kind,
-          decision: decided.decision,
-          answer: text,
-          state: outbound ? 'ignored' : decided.missReason ? 'missed' : 'ringing',
-          missReason: decided.missReason,
-          receivedAt: now().toISOString(),
+      const saving = store.saveDecision({
+        id: question.callId,
+        number: question.number,
+        direction: question.direction === 'inbound' ? 'inbound' : 'outbound',
+        caller: from.kind === 'number' ? from.number : null,
+        callerKind: from.kind,
+        decision: decided.decision,
+        answer: text,
+        state: outbound ? 'ignored' : decided.missReason ? 'missed' : 'ringing',
+        missReason: decided.missReason,
+        receivedAt: now().toISOString(),
+      });
+      const saved = (stored: Call) => {
+        if (pastDecisions.includes(stored.decision) && stored.missReason && stored.state === 'missed') afterMiss(stored, stored.missReason);
+      };
+      const failed = (err: unknown, late: string) =>
+        console.error(`Could not save call ${question.callId}, ${late}: ${err instanceof Error ? err.message : err}`);
+
+      const result = await settleWithin(saving, saveDeadlineMs);
+      if (!result.done) {
+        // Answer now and let the save finish in the background. The alert and the text for an
+        // after hours or no phone miss wait for the row, as they do when the save is quick. A
+        // late save that fails leaves no row; a later call event fetches the call from Sent.
+        background(async () => {
+          try {
+            saved(await saving);
+          } catch (err) {
+            failed(err, 'answered without it');
+          }
         });
-      } catch (err) {
-        console.error(`Could not save call ${question.callId}, answering anyway: ${err instanceof Error ? err.message : err}`);
         return decided.answer;
       }
-
-      if (pastDecisions.includes(stored.decision) && stored.missReason && stored.state === 'missed') afterMiss(stored, stored.missReason);
+      if ('error' in result) {
+        failed(result.error, 'answering anyway');
+        return decided.answer;
+      }
+      saved(result.value);
+      const stored = result.value;
       return stored.answer && stored.answer !== text ? (JSON.parse(stored.answer) as Answer) : decided.answer;
     },
 

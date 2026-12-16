@@ -237,7 +237,7 @@ export interface Harness {
   newCallId(): string;
 }
 
-export async function createHarness(env: Record<string, string> = {}, options: { store?: Store } = {}): Promise<Harness> {
+export async function createHarness(env: Record<string, string> = {}, options: { store?: Store; saveDeadlineMs?: number } = {}): Promise<Harness> {
   const config = loadConfig(baseEnv(env));
   const store = options.store ?? (await openTestStore());
   const sent = new FakeSent(config);
@@ -248,7 +248,7 @@ export async function createHarness(env: Record<string, string> = {}, options: {
     alertRequests.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) });
     return new Response('ok', { status: alertStatus.value });
   }) as typeof fetch;
-  const app = createApp({ config, store, sent, fetcher, now: () => clock.frozen ?? new Date() });
+  const app = createApp({ config, store, sent, fetcher, now: () => clock.frozen ?? new Date(), ...(options.saveDeadlineMs !== undefined && { saveDeadlineMs: options.saveDeadlineMs }) });
   let eventCounter = 0;
   let callCounter = 0;
 
