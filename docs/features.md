@@ -6,6 +6,8 @@
 - During business hours the answer rings `FORWARD_TO` with `dialTimeoutSeconds` set to `RING_SECONDS` and `callerId` set to the number that was dialed. The ring time defaults to 20 seconds so that the call ends before most carrier voicemail boxes pick up.
 - Outside business hours, or on a closed date, the answer speaks `AFTER_HOURS_MESSAGE` and hangs up. With no `FORWARD_TO` it speaks `UNAVAILABLE_MESSAGE` and hangs up. Both count as missed at once.
 - Business hours use the form `mon-fri 09:00-17:00; sat 09:00-13:00` in the business timezone, and daylight saving days follow the local clock.
+- A window may cross midnight: `fri 18:00-02:00` is open from Friday 18:00 until Saturday 02:00, and `sun 22:00-01:00` runs into Monday. `24:00` is accepted as the end of a day (`sat 18:00-24:00`). A window that opens and closes at the same time is rejected, and so are windows that overlap, also across midnight.
+- A closed date closes the windows that open on that date, including the part of an overnight window after midnight. It leaves alone the early hours of a window that opened the evening before, so closing Saturday still keeps Friday night open until 02:00.
 - A call that an app user places from the number is passed through to its target (a phone number, an app user or a room) and never gets a text.
 - A retried question (same `callId`) returns the answer that was stored for the first one, even when the hours changed in between.
 - A question of an unknown type is answered with a hangup. A question with a bad signature gets 401, a bad body gets 400 and a body over 32 KB gets 413.

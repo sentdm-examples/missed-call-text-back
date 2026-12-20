@@ -314,7 +314,7 @@ See [.env.example](.env.example) for the rest.
 | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session` | Admin session. |
 | `GET /api/admin/summary`, `GET /api/admin/settings`, `GET /api/admin/readiness` | Counts, settings and checks. |
 | `GET /api/admin/calls`, `GET /api/admin/calls/{id}` | Calls and one call with the full number and history. |
-| `GET /api/admin/replies`, `GET /api/admin/replies/{id}` | Replies and one reply with the full number. |
+| `GET /api/admin/replies`, `GET /api/admin/replies/{id}` | Replies and one reply with the full number. Add `?status=open`, `?status=handled` or `?status=flagged` to list one status only; any other value answers 400. |
 | `POST /api/admin/replies/{id}/handled`, `POST /api/admin/replies/{id}/reopen` | Mark a reply handled or open it again. |
 
 ```bash
@@ -538,7 +538,7 @@ A text can fail because the account has no sender for the caller's country, beca
 
 | Area | Result |
 | --- | --- |
-| Test suite | `npm test` runs 1640 tests with the Node test runner. They cover the callback answers, missed call detection, the text-back rules, quiet hours and time zones, the signature checks, webhooks, replies and STOP, the admin API and sign-in, the CLI, and both stores (SQLite, and Postgres in CI) against scripted stand-ins for Sent. They also cover the serverless mode: the hand-off of every background task to `waitUntil`, the cron route with a missing, wrong and right secret, the `POSTGRES_URL` fallbacks, the Vercel settings and their error messages, and twenty tables created at the same moment on Postgres. |
+| Test suite | `npm test` runs 1672 tests with the Node test runner. They cover the callback answers, missed call detection, the text-back rules, quiet hours and time zones, the signature checks, webhooks, replies and STOP, the admin API and sign-in, the CLI, and both stores (SQLite, and Postgres in CI) against scripted stand-ins for Sent. They also cover the serverless mode: the hand-off of every background task to `waitUntil`, the cron route with a missing, wrong and right secret, the `POSTGRES_URL` fallbacks, the Vercel settings and their error messages, and twenty tables created at the same moment on Postgres. |
 | Demo data | `scripts/seed-demo.ts` posts signed questions and events to the running app with a stand-in for the Sent API. The recording and the screenshots come from it. |
 | Real Sent account | The readiness checks were run against a real Sent account. Nothing beyond those account level checks was run against Sent. |
 | Inbound call | No real inbound call has been placed against this app. |

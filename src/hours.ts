@@ -1,4 +1,10 @@
-export type Windows = Record<number, [number, number][]>;
+/**
+ * Minutes from local midnight. A window that crosses midnight is stored as two segments: the
+ * evening on the day it opens, and the early hours on the next day, marked as opened the day
+ * before so a closed date can follow the day the window opens on.
+ */
+export type Segment = [start: number, end: number] | [start: number, end: number, openedDayBefore: true];
+export type Windows = Record<number, Segment[]>;
 
 export interface QuietHours {
   start: number;
@@ -99,10 +105,20 @@ export function parseHours(text: string): Windows {
     if (cut < 0 || !opens || !closes) throw new Error(`"${entry}" is not an hours entry. Write it as mon-fri 09:00-17:00.`);
     const start = parseClock(opens);
     const end = parseClock(closes, true);
-    if (end <= start) throw new Error(`"${entry}" closes before it opens.`);
+    if (end === start) throw new Error(`"${entry}" opens and closes at the same time. Write a range such as mon-fri 09:00-17:00, or fri 18:00-02:00 for hours past midnight.`);
     for (const day of parseDays(entry.slice(0, cut))) {
       found[day] ??= [];
-      found[day].push([start, end]);
+      if (end > start) {
+        found[day].push([start, end]);
+        continue;
+      }
+      // Crosses midnight: the rest of this day, then the next day (Sunday runs into Monday).
+      found[day].push([start, 1440]);
+      if (end > 0) {
+        const next = (day + 1) % 7;
+        found[next] ??= [];
+        found[next].push([0, end, true]);
+      }
     }
   }
   for (const [day, windows] of Object.entries(found)) {
@@ -139,8 +155,13 @@ export interface Schedule {
 export function isOpen(now: Date, schedule: Schedule): boolean {
   if (!schedule.windows) return true;
   const clock = localClock(now, schedule.timezone);
-  if (schedule.closedDates.includes(clock.date)) return false;
-  return (schedule.windows[clock.weekday] ?? []).some(([start, end]) => clock.minutes >= start && clock.minutes < end);
+  // A closed date closes the windows that open on it, including the part of an overnight
+  // window that runs past midnight, and leaves the early hours of a window opened the day before.
+  const closedToday = schedule.closedDates.includes(clock.date);
+  const closedYesterday = schedule.closedDates.includes(addDays(clock.date, -1));
+  return (schedule.windows[clock.weekday] ?? []).some(
+    ([start, end, openedDayBefore]) => !(openedDayBefore ? closedYesterday : closedToday) && clock.minutes >= start && clock.minutes < end,
+  );
 }
 
 export function insideQuietHours(now: Date, timezone: string, quiet: QuietHours | null): boolean {

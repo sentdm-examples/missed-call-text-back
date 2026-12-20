@@ -304,6 +304,12 @@ describe('callback answers', () => {
       assert.equal(await decisionAt({ ...OFFICE, CLOSED_DATES: '2026-06-03' }, '2026-06-04T16:00:00Z'), 'ring');
     });
 
+    test('an overnight window rings after midnight and closes at its end', async () => {
+      const env = { BUSINESS_HOURS: 'fri 18:00-02:00' };
+      assert.equal(await decisionAt(env, '2026-06-06T05:00:00Z'), 'ring');
+      assert.equal(await decisionAt(env, '2026-06-06T06:00:00Z'), 'after_hours');
+    });
+
     test('a closed date is read in the business timezone', async () => {
       const env = { BUSINESS_HOURS: 'mon-sun 00:00-24:00', CLOSED_DATES: '2026-06-03' };
       assert.equal(await decisionAt(env, '2026-06-04T02:00:00Z'), 'after_hours');

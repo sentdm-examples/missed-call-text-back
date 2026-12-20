@@ -201,8 +201,17 @@ describe('business hours, closed dates and quiet hours', () => {
     assert.equal(only({ BUSINESS_HOURS: 'mon-fri 9' }), 'BUSINESS_HOURS: "mon-fri 9" is not an hours entry. Write it as mon-fri 09:00-17:00.');
   });
 
-  test('BUSINESS_HOURS that closes before it opens is reported', () => {
-    assert.equal(only({ BUSINESS_HOURS: 'mon-fri 17:00-09:00' }), 'BUSINESS_HOURS: "mon-fri 17:00-09:00" closes before it opens.');
+  test('BUSINESS_HOURS that cross midnight are accepted', () => {
+    const windows = load({ BUSINESS_HOURS: 'mon-fri 17:00-09:00' }).schedule.windows;
+    assert.deepEqual(windows?.[0], [[1020, 1440]]);
+    assert.deepEqual(windows?.[5], [[0, 540, true]]);
+  });
+
+  test('BUSINESS_HOURS that open and close at the same time are reported', () => {
+    assert.equal(
+      only({ BUSINESS_HOURS: 'mon-fri 09:00-09:00' }),
+      'BUSINESS_HOURS: "mon-fri 09:00-09:00" opens and closes at the same time. Write a range such as mon-fri 09:00-17:00, or fri 18:00-02:00 for hours past midnight.',
+    );
   });
 
   test('BUSINESS_HOURS with an unknown day is reported', () => {

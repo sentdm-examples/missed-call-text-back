@@ -117,7 +117,8 @@ export type ClaimResult = 'claimed' | 'already' | 'window' | 'cap';
 
 export type ReplyKind = 'reply' | 'keyword';
 export type ReplyKeyword = 'opt_out' | 'opt_in' | 'help';
-export type ReplyStatus = 'open' | 'handled' | 'flagged';
+export const REPLY_STATUSES = ['open', 'handled', 'flagged'] as const;
+export type ReplyStatus = (typeof REPLY_STATUSES)[number];
 
 export interface Reply {
   id: string;
@@ -175,11 +176,18 @@ export interface AlertRow {
   last_error: string | null;
 }
 
+export interface CallCounts {
+  today: { calls: number; missed: number; answered: number; texted: number; delivered: number; failed: number; skipped: number };
+  failedAllTime: number;
+}
+
 export interface Store {
   saveDecision(input: NewCall): Promise<Call>;
   touchCall(input: { id: string; number: string; direction: Direction; caller: string | null; callerKind: string; state: CallState; receivedAt: string }): Promise<Call>;
   getCall(id: string): Promise<Call | undefined>;
   listCalls(limit: number): Promise<Call[]>;
+  /** Counts inbound calls received in [dayStart, dayEnd), plus failed texts over all time. */
+  callCounts(dayStart: string, dayEnd: string): Promise<CallCounts>;
   callsFromCaller(caller: string, limit: number): Promise<Call[]>;
   updateCall(id: string, patch: CallPatch): Promise<void>;
   settleCall(id: string, from: CallState[], patch: CallPatch): Promise<boolean>;
@@ -205,7 +213,9 @@ export interface Store {
   listOptOuts(): Promise<OptOut[]>;
   addReply(reply: Omit<Reply, 'handledAt'>): Promise<boolean>;
   getReply(id: string): Promise<Reply | undefined>;
-  listReplies(limit: number): Promise<Reply[]>;
+  listReplies(limit: number, filter?: { status?: ReplyStatus }): Promise<Reply[]>;
+  repliesFromCaller(caller: string, limit: number): Promise<Reply[]>;
+  countOpenReplies(): Promise<number>;
   setReplyHandled(id: string, handled: boolean, at: Date): Promise<Reply | undefined>;
   enqueueAlert(id: string, text: string, now: Date): Promise<boolean>;
   claimAlerts(now: Date, lockMs: number, limit: number): Promise<Alert[]>;

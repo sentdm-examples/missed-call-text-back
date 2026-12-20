@@ -1,20 +1,22 @@
 import type { Calls } from './calls';
 import { createAdminAuth, matchesBearer } from './auth';
 import type { Config } from './config';
-import { localDate } from './hours';
+import { addDays, localDate, zonedTime } from './hours';
 import { HttpError, json, readBytes, readJson } from './http';
 import { explainSentError, type Sent } from './messenger';
 import { maskPhone } from './phone';
 import { type Check, checkReadiness } from './readiness';
 import type { Replies } from './replies';
 import { verifyWebhook } from './signature';
-import type { Call, Reply, Store } from './store';
+import { type Call, REPLY_STATUSES, type Reply, type ReplyStatus, type Store } from './store';
 import type { Texts } from './texts';
 import { parseQuestion } from './voice';
 
 const MAX_QUESTION_BYTES = 32_000;
 const READINESS_TTL_MS = 30_000;
 const LIST_LIMIT = 500;
+
+const isReplyStatus = (value: string): value is ReplyStatus => (REPLY_STATUSES as readonly string[]).includes(value);
 
 // Sent signs with the v2 `webhook-*` headers or the v1 `x-webhook-*` headers, and the two sets are never mixed.
 // v2: `webhook-id` is the signed id and the unique event id. v1: `x-webhook-id` is the constant subscription id
@@ -155,23 +157,15 @@ export function createApi(deps: ApiDeps): Api {
   async function summary(): Promise<Response> {
     const at = now();
     const today = localDate(at, config.timezone);
-    const all = await store.listCalls(LIST_LIMIT);
-    const todays = all.filter((c) => c.direction === 'inbound' && localDate(new Date(c.receivedAt), config.timezone) === today);
-    const count = (test: (c: Call) => boolean) => todays.filter(test).length;
-    const textFailed = (c: Call) => ['failed', 'blocked', 'filtered'].includes(c.textStatus);
+    // The business day as a UTC range. Daylight saving days are 23 or 25 hours long.
+    const dayStart = zonedTime(today, 0, 0, config.timezone).toISOString();
+    const dayEnd = zonedTime(addDays(today, 1), 0, 0, config.timezone).toISOString();
+    const counts = await store.callCounts(dayStart, dayEnd);
     const alerts = await store.listAlerts(50);
     return json({
-      today: {
-        calls: todays.length,
-        missed: count((c) => c.state === 'missed'),
-        answered: count((c) => c.state === 'ended'),
-        texted: count((c) => c.textMessageId !== null),
-        delivered: count((c) => c.textStatus === 'delivered' || c.textStatus === 'read'),
-        failed: count(textFailed),
-        skipped: count((c) => c.textStatus === 'skipped'),
-      },
-      allTime: { failed: all.filter((c) => c.direction === 'inbound' && textFailed(c)).length },
-      repliesOpen: (await store.listReplies(LIST_LIMIT)).filter((r) => r.status === 'open').length,
+      today: counts.today,
+      allTime: { failed: counts.failedAllTime },
+      repliesOpen: await store.countOpenReplies(),
       optOuts: (await store.listOptOuts()).length,
       dailyTexts: { used: await store.dailyCount(today), cap: config.dailyTextCap },
       alerts: { configured: Boolean(config.alertWebhookUrl), pending: alerts.filter((a) => a.state === 'pending').length, failed: alerts.filter((a) => a.state === 'failed').length },
@@ -213,7 +207,7 @@ export function createApi(deps: ApiDeps): Api {
     if (!call) return json({ error: 'Call not found.' }, 404);
     const caller = call.caller;
     const history = caller ? await store.callsFromCaller(caller, 20) : [call];
-    const replyList = caller ? (await store.listReplies(LIST_LIMIT)).filter((r) => r.caller === caller) : [];
+    const replyList = caller ? await store.repliesFromCaller(caller, LIST_LIMIT) : [];
     return json({
       ...callView(call),
       phoneFull: caller,
@@ -223,13 +217,20 @@ export function createApi(deps: ApiDeps): Api {
     });
   }
 
+  async function replyList(url: URL): Promise<Response> {
+    const status = url.searchParams.get('status');
+    if (status === null) return json((await store.listReplies(LIST_LIMIT)).map(replyView));
+    if (!isReplyStatus(status)) return json({ error: 'status must be open, handled or flagged.' }, 400);
+    return json((await store.listReplies(LIST_LIMIT, { status })).map(replyView));
+  }
+
   async function admin(req: Request, path: string, url: URL): Promise<Response> {
     const method = req.method;
     if (method === 'GET' && path === '/api/admin/summary') return summary();
     if (method === 'GET' && path === '/api/admin/settings') return settings();
     if (method === 'GET' && path === '/api/admin/readiness') return json(await readinessChecks(req, url.searchParams.get('refresh') === '1'));
     if (method === 'GET' && path === '/api/admin/calls') return json((await store.listCalls(LIST_LIMIT)).map(callView));
-    if (method === 'GET' && path === '/api/admin/replies') return json((await store.listReplies(LIST_LIMIT)).map(replyView));
+    if (method === 'GET' && path === '/api/admin/replies') return replyList(url);
 
     const call = /^\/api\/admin\/calls\/([^/]+)$/.exec(path);
     if (method === 'GET' && call) return callDetail(decodeId(call[1] as string));
