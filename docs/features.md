@@ -32,7 +32,7 @@ The text goes to the caller number from the call, as one template message throug
 - A number that texted STOP is stored as opted out and is never texted again, even if Sent would block it. The same holds for `contact.opt_out` events and for a Sent contact with `opt_out` set.
 - A Sent contact whose channels contain no text channel is skipped.
 - One text per caller in the window `TEXT_WINDOW_HOURS` (default 12). Five calls in a row give one text. The window is claimed with one atomic database statement, so parallel calls cannot send twice.
-- At most `DAILY_TEXT_CAP` texts per business day.
+- At most `DAILY_TEXT_CAP` texts per business day. A text that fails permanently, is cancelled before going out, or is reported as failed, blocked or filtered returns its slot to the day it was counted on.
 - Quiet hours (default 21:00 to 08:00 in the business timezone) hold the text. The app sends it to Sent at once with `scheduled_at` set to the end of the window, never earlier than two minutes ahead, so Sent releases it even if the app is down.
 - The idempotency key is built from the call id, so a retry cannot send a second text.
 - The template names are lists. The first approved name wins, and the last name is used when none is approved. The default lists hold only the two templates of this repo, because none of Sent's standard `sent_` templates mentions a missed call.

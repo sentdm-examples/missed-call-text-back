@@ -99,7 +99,7 @@ describe('summary', () => {
     const body = (await h.call('GET', '/api/admin/summary')).body;
     assert.equal(body.repliesOpen, 1);
     assert.equal(body.optOuts, 0);
-    assert.deepEqual(body.dailyTexts, { used: 2, cap: 200 });
+    assert.deepEqual(body.dailyTexts, { used: 1, cap: 200 });
   });
 
   test('a handled reply is no longer counted as open', async () => {
