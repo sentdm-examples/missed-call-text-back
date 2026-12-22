@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { fakeWhsec } from './fake-secret';
 
 // biome-ignore lint/suspicious/noExplicitAny: canned JSON is untyped on purpose
 type Json = any;
@@ -97,10 +98,10 @@ export function defaultState(): StandInState {
     calls: {},
     contacts: {},
     messageStatus: {},
-    voiceSecret: 'whsec_c3RhbmQtaW4tdm9pY2Utc2VjcmV0',
-    rotatedSecret: 'whsec_c3RhbmQtaW4tcm90YXRlZC1zZWNyZXQ=',
+    voiceSecret: fakeWhsec('stand-in-voice-secret'),
+    rotatedSecret: fakeWhsec('stand-in-rotated-secret'),
     callbackTest: { outcome: 'ok', response: { status_code: 200 } },
-    createdWebhookSecret: 'whsec_c3RhbmQtaW4td2ViaG9vay1zZWNyZXQ=',
+    createdWebhookSecret: fakeWhsec('stand-in-webhook-secret'),
   };
 }
 
