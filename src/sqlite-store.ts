@@ -58,6 +58,10 @@ export class SqliteStore extends SqlStore {
     const handle = new DatabaseSync(path);
     handle.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     for (const statement of SCHEMA) handle.exec(statement);
+    const columns = handle.prepare('PRAGMA table_info(calls)').all() as { name: string }[];
+    if (!columns.some((c) => c.name === 'text_counted_day')) {
+      handle.exec('ALTER TABLE calls ADD COLUMN text_counted_day TEXT');
+    }
     handle.prepare('DELETE FROM seen_events WHERE seen_at < ?').run(new Date(Date.now() - EVENT_RETENTION_MS).toISOString());
     super(new SqliteDb(handle));
   }
