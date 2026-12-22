@@ -40,6 +40,22 @@ describe('a caller who is answered while an earlier text is still scheduled', ()
     assert.equal((await h.store.getCall(first?.id as string))?.textStatus, 'cancelled');
   });
 
+  test('the scheduled text is called off after ten newer calls', async () => {
+    const h = await createHarness(env);
+    const first = await missedAtSixTen(h);
+    for (let i = 1; i <= 10; i++) {
+      h.at(`2027-03-09T11:${10 + i}:00Z`);
+      const callId = h.newCallId();
+      await h.question({ callId });
+      await h.callEvent('call.failed', callId, { reason: 'no_answer' });
+      await h.settle();
+    }
+    h.at('2027-03-09T11:30:00Z');
+    await answered(h, CALLER);
+    assert.deepEqual(h.sent.cancels, [first?.textMessageId]);
+    assert.equal((await h.store.getCall(first?.id as string))?.textStatus, 'cancelled');
+  });
+
   test('a text whose release time has passed is left alone', async () => {
     const h = await createHarness(env);
     const first = await missedAtSixTen(h);
