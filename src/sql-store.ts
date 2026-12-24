@@ -219,6 +219,12 @@ export class SqlStore implements Store {
     return (await this.db.all<CallRow>('SELECT * FROM calls WHERE caller = ? ORDER BY received_at DESC, id DESC LIMIT ?', [caller, limit])).map(toCall);
   }
 
+  async textsToRetract(caller: string): Promise<Call[]> {
+    return (
+      await this.db.all<CallRow>("SELECT * FROM calls WHERE caller = ? AND text_status IN ('scheduled', 'pending') ORDER BY received_at DESC, id DESC", [caller])
+    ).map(toCall);
+  }
+
   async updateCall(id: string, patch: CallPatch): Promise<void> {
     const { set, values } = patchSql(patch);
     if (set) await this.db.run(`UPDATE calls SET ${set} WHERE id = ?`, [...values, id]);

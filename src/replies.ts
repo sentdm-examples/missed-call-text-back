@@ -44,8 +44,8 @@ export function createReplies(deps: { store: Store; config: Config; texts: Texts
 
   async function optOut(phone: string, source: string) {
     await store.setOptOut(phone, source, now());
-    for (const call of await store.callsFromCaller(phone, 10)) {
-      if (call.textStatus === 'scheduled' || call.textStatus === 'pending') await texts.retract(call.id, 'The caller opted out before the text went out.');
+    for (const call of await store.textsToRetract(phone)) {
+      await texts.retract(call.id, 'The caller opted out before the text went out.');
     }
   }
 

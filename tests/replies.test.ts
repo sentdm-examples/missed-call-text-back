@@ -246,6 +246,24 @@ describe('keywords', () => {
     assert.equal((await h.store.listOptOuts()).length, 1);
   });
 
+  test('STOP calls off a scheduled text after ten later missed calls', async () => {
+    const h = await createHarness({ QUIET_HOURS: '21:00-08:00' });
+    const start = Date.parse('2026-12-08T04:00:00Z');
+    h.at(new Date(start));
+    const first = await texted(h);
+    assert.equal((await h.store.getCall(first))?.textStatus, 'scheduled');
+    for (let i = 1; i <= 10; i++) {
+      h.at(new Date(start + i * 60_000));
+      await texted(h);
+    }
+    const res = await h.inbound('STOP');
+    assert.equal(res.status, 200);
+    assert.equal(await h.store.isOptedOut(CALLER), true);
+    assert.deepEqual(h.sent.cancels, ['msg-1']);
+    assert.equal((await h.store.getCall(first))?.textStatus, 'cancelled');
+    assert.equal(await h.store.dailyCount('2026-12-07'), 0);
+  });
+
   test('an opt out from STOP is recorded with the keyword source', async () => {
     const h = await createHarness();
     await h.inbound('STOP');

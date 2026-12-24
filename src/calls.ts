@@ -71,7 +71,7 @@ export function createCalls(deps: { store: Store; sent: Sent; config: Config; te
   }
 
   async function callOffEarlierTexts(call: Call) {
-    for (const earlier of await store.callsFromCaller(call.caller as string, 10)) {
+    for (const earlier of await store.textsToRetract(call.caller as string)) {
       if (earlier.id !== call.id && earlier.textStatus === 'scheduled') await texts.retract(earlier.id, 'The caller reached the business before the text went out.');
     }
   }

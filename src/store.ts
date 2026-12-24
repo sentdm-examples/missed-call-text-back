@@ -189,6 +189,7 @@ export interface Store {
   /** Counts inbound calls received in [dayStart, dayEnd), plus failed texts over all time. */
   callCounts(dayStart: string, dayEnd: string): Promise<CallCounts>;
   callsFromCaller(caller: string, limit: number): Promise<Call[]>;
+  textsToRetract(caller: string): Promise<Call[]>;
   updateCall(id: string, patch: CallPatch): Promise<void>;
   settleCall(id: string, from: CallState[], patch: CallPatch): Promise<boolean>;
   staleCalls(receivedBefore: string, checkedBefore: string, limit: number): Promise<Call[]>;
