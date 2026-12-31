@@ -11,7 +11,8 @@ export function normalizePhone(input: unknown, defaultCountryCode = '+1'): strin
   if (typeof input !== 'string') return undefined;
   const trimmed = input.trim();
   if (trimmed === '' || /[^\d\s()+.-]/.test(trimmed) || trimmed.indexOf('+', 1) > 0) return undefined;
-  const digits = trimmed.replace(/\D/g, '');
+  const international = trimmed.replace(/^((?:\+|00)[1-9]\d{0,2})[\s.-]*\(0\)/, '$1');
+  const digits = international.replace(/\D/g, '');
   let candidate: string;
   if (trimmed.startsWith('+')) candidate = `+${digits}`;
   else if (digits.startsWith('00')) candidate = `+${digits.slice(2)}`;

@@ -4,6 +4,13 @@ import { isE164, isHiddenNumber, maskPhone, normalizePhone, textableVerdict } fr
 
 describe('normalizePhone', () => {
   const cases: [string, unknown, string | undefined][] = [
+    ['international trunk 0', '+44 (0) 7700 900123', '+447700900123'],
+    ['international trunk 1', '+44(0)7700 900123', '+447700900123'],
+    ['international trunk 2', '+44 (0)7700 900123', '+447700900123'],
+    ['international trunk 3', '0044 (0) 7700 900123', '+447700900123'],
+    ['international trunk 4', '+44.-(0) 7700 900123', '+447700900123'],
+    ['international trunk 5', '+44 0 7700 900123', '+4407700900123'],
+    ['international trunk 6', '+1 (212) 555-0142', '+12125550142'],
     ['a plain E.164 number', '+14155550142', '+14155550142'],
     ['spaces around the number', '  +14155550142  ', '+14155550142'],
     ['spaces inside the number', '+1 415 555 0142', '+14155550142'],
